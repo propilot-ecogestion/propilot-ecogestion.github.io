@@ -111,3 +111,5 @@
   .panel.pf-follow,.teacher-personal-workspace .pfmp-inline-shell{background:#fff;border-color:#94a3b8}
   .panel.pf-follow > .row:first-child{display:none}
 }
+
+/* Publication PFMP : conserver les fonds vifs et permettre un nouveau build indépendant. */
