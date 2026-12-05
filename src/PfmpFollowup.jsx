@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react'
 import {supabase} from './supabase'
 import './PfmpFollowup.css'
+import {recoveryTotals} from './pfmpFollowupMath'
 
 const SEARCH={none:'Aucune démarche engagée',search:'Recherche en cours',waiting:'En attente d’une réponse',found:'Entreprise trouvée',signing:'Convention en cours de signature',signed:'Convention signée'}
 const SITUATION={pending:'Bilan à renseigner',complete:'PFMP réalisée intégralement',partial:'PFMP réalisée partiellement',company:'Interrompue par l’entreprise',student:'Interrompue par l’élève',other:'Interrompue pour un autre motif',none:'PFMP non réalisée'}
@@ -10,7 +11,7 @@ const PROOF={none:'Aucun',medical:'Certificat médical',other:'Autre justificati
 const METHODS=['CV','Lettre de motivation','Déplacement en entreprise','Appel téléphonique','Envoi de mails','Candidature en ligne','Mobilisation de son entourage','Relance','Autres démarches']
 const DOCS=['Convention signée','Attestation de PFMP reçue','Fiche de suivi du tuteur reçue']
 const TABLES={search:'pp_pfmp_search_interviews',admin:'pp_pfmp_admin',absence:'pp_pfmp_absences',recovery:'pp_pfmp_recoveries',contact:'pp_pfmp_contacts'}
-const today=()=>new Date().toLocaleDateString('en-CA')
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 const n=v=>Number(v)||0
 const present=v=>v!==null&&v!==''&&v!==undefined
 const round=v=>Math.round(v*1000)/1000
@@ -32,15 +33,6 @@ function field(name,label,type='text',options=null){return {name,label,type,opti
 function Fields({items,value,onChange,disabled=false}){
  return <div className="pf-follow-fields">{items.map(f=><label key={f.name} className={f.type==='textarea'?'pf-follow-wide':''}>{f.label}
  {f.type==='textarea'?<textarea rows={2} value={value[f.name]??''} disabled={disabled} onChange={e=>onChange(f.name,e.target.value)}/>:f.type==='select'?<select value={value[f.name]??''} disabled={disabled} onChange={e=>onChange(f.name,e.target.value)}>{Object.entries(f.options).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>:f.type==='check'?<input type="checkbox" checked={!!value[f.name]} disabled={disabled} onChange={e=>onChange(f.name,e.target.checked)}/>:<input type={f.type} min={f.type==='number'?0:undefined} step={f.type==='number'?'0.001':undefined} value={value[f.name]??''} disabled={disabled} onChange={e=>onChange(f.name,e.target.value)}/>}</label>)}</div>
-}
-export function recoveryTotals(admin,rows){
- const known=present(admin.planned_days)&&present(admin.worked_days)
- const missing=known?Math.max(0,round(n(admin.planned_days)-n(admin.worked_days))):null
- const target=present(admin.required_recovery_days)?n(admin.required_recovery_days):known?Math.max(0,round(missing-n(admin.waived_days))):null
- const proposed=sum(rows.filter(r=>r.status==='proposed'),'planned_days')
- const validated=sum(rows.filter(r=>r.status==='validated'),'planned_days')
- const completed=sum(rows.filter(r=>['partial','done'].includes(r.status)),'completed_days')
- return {missing,target,proposed,validated,completed,unplanned:target===null?null:Math.max(0,round(target-proposed-validated-completed)),remaining:target===null?null:Math.max(0,round(target-completed))}
 }
 const emptyData=()=>({search:[],admin:[],absence:[],recovery:[],contact:[]})
 export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnly=false}){
