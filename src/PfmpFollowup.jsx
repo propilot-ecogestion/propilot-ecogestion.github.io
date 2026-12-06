@@ -35,7 +35,8 @@ function Fields({items,value,onChange,disabled=false}){
  {f.type==='textarea'?<textarea rows={2} value={value[f.name]??''} disabled={disabled} onChange={e=>onChange(f.name,e.target.value)}/>:f.type==='select'?<select value={value[f.name]??''} disabled={disabled} onChange={e=>onChange(f.name,e.target.value)}>{Object.entries(f.options).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>:f.type==='check'?<input type="checkbox" checked={!!value[f.name]} disabled={disabled} onChange={e=>onChange(f.name,e.target.checked)}/>:<input type={f.type} min={f.type==='number'?0:undefined} step={f.type==='number'?'0.001':undefined} value={value[f.name]??''} disabled={disabled} onChange={e=>onChange(f.name,e.target.value)}/>}</label>)}</div>
 }
 const emptyData=()=>({search:[],admin:[],absence:[],recovery:[],contact:[]})
-export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnly=false}){
+export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnly=false,debriefContent}){
+ const [showDebrief,setShowDebrief]=useState(false)
  const [tab,setTab]=useState('search'),[periodId,setPeriodId]=useState(periods[0]?.id||''),[studentId,setStudentId]=useState(students[0]?.id||''),[data,setData]=useState(emptyData),[loadedKey,setLoadedKey]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[filter,setFilter]=useState(''),[search,setSearch]=useState(blankSearch),[admin,setAdmin]=useState(blankAdmin),[absence,setAbsence]=useState(blankAbs),[recovery,setRecovery]=useState(blankRec),[contact,setContact]=useState(blankContact)
  const key=klass.id+':'+periodId
  const ready=!!periodId&&!!studentId&&!loading&&loadedKey===key
@@ -89,7 +90,12 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
  useEffect(()=>setDraftSummary(tab==='search'?synthSearch:synthAdmin),[tab,synthSearch,synthAdmin])
  const saveBtn=(kind,f,label)=><button type="button" className="btn primary" disabled={disabled} onClick={()=>save(kind,f)}>{label}</button>
 
- return <section className="panel pf-follow"><div className="row wrap"><button type="button" className={'btn '+(tab==='search'?'primary':'')} onClick={()=>{setTab('search');setFilter('')}}>Suivi des recherches PFMP</button><button type="button" className={'btn '+(tab==='admin'?'primary':'')} onClick={()=>{setTab('admin');setFilter('')}}>Bilan administratif PFMP</button></div>
+ return <section className={'panel pf-follow pf-follow-theme-'+(showDebrief?'debrief':tab)}><div className="pf-follow-tabs" role="group" aria-label="Rubriques PFMP">
+ <button type="button" className={'btn pf-tab-search '+(!showDebrief&&tab==='search'?'primary':'')} aria-pressed={!showDebrief&&tab==='search'} disabled={busy} onClick={()=>{setShowDebrief(false);setTab('search');setFilter('')}}>Suivi des recherches PFMP</button>
+ <button type="button" className={'btn pf-tab-admin '+(!showDebrief&&tab==='admin'?'primary':'')} aria-pressed={!showDebrief&&tab==='admin'} disabled={busy} onClick={()=>{setShowDebrief(false);setTab('admin');setFilter('')}}>Bilan administratif PFMP</button>
+ <button type="button" className={'btn pf-tab-debrief '+(showDebrief?'primary':'')} aria-pressed={showDebrief} disabled={busy} onClick={()=>setShowDebrief(true)}>Débrief ta PFMP</button>
+ </div>
+ <div style={{display:showDebrief?'none':'contents'}}>
  <div className="pf-follow-fields"><label>PFMP<select value={periodId} disabled={busy} onChange={e=>setPeriodId(e.target.value)}>{periods.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label><label>Élève<select value={studentId} disabled={busy} onChange={e=>setStudentId(e.target.value)}>{students.map(s=><option key={s.id} value={s.id}>{s.last_name} {s.first_name}</option>)}</select></label></div>
  {(!students.length||!periods.length)&&<div className="small-empty" role="status">{!periods.length?'Aucune période PFMP configurée : utilisez « Nouvelle période » ci-dessous. ':''}{!students.length?'Aucun élève enregistré : ajoutez les élèves dans l’onglet Élèves.':''}</div>}
  {message&&<p role="status">{message}</p>}{loading&&<p>Chargement…</p>}
@@ -114,5 +120,7 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
  <Fields items={[field('contact_date','Date du contact','date'),field('interlocutor','Interlocuteur','select',Object.fromEntries(['Élève','Famille','Tuteur','DDFPT','CPE','Direction','Autre'].map(x=>[x,x]))),field('channel','Moyen','select',Object.fromEntries(['Entretien','Téléphone','Mail','Pronote','Autre'].map(x=>[x,x]))),field('reason','Motif'),field('summary','Compte rendu','textarea'),field('action','Action à entreprendre','textarea'),field('next_date','Date de relance','date')]} value={contact} onChange={change(setContact)} disabled={disabled}/>{saveBtn('contact',contact,'Ajouter le contact')}
  <h3>Synthèse pour Pronote</h3><textarea rows={4} value={draftSummary} onChange={e=>setDraftSummary(e.target.value)}/><button className="btn" disabled={!draftSummary} onClick={async()=>{try{await navigator.clipboard.writeText(draftSummary);setMessage('Synthèse copiée.')}catch{setMessage('Copie impossible : sélectionner le texte manuellement.')}}}>Copier vers Pronote</button>
  </>}
+ </div>
+ <div style={{display:showDebrief?'contents':'none'}}>{debriefContent}</div>
  </section>
 }
