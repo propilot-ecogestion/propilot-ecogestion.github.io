@@ -139,3 +139,49 @@
   .panel.pf-follow > .pf-follow-tabs > button {min-height:56px}
 }
 @media print{.panel.pf-follow > .pf-follow-tabs{display:none}}
+
+
+/* Bilan administratif : une fiche courte, trois actions, détails à la demande. */
+.pf-follow-theme-admin .pf-simple-card{
+  background:#fff;border:1px solid #e8ad68;border-radius:14px;padding:16px;
+  min-width:0;box-shadow:0 2px 6px #7132000d;
+}
+.pf-follow-theme-admin .pf-simple-heading{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;
+}
+.pf-follow-theme-admin .pf-simple-heading h3{margin:0;color:#713200;font-size:19px}
+.pf-follow-theme-admin .pf-simple-heading>span{font-size:12px;font-weight:600;color:#6b7280}
+.pf-simple-student{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pf-simple-student>strong{font-size:14px}
+.pf-simple-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.pf-simple-metric{display:flex;flex-direction:column;justify-content:center;gap:6px;min-width:0;background:#fff;border-radius:12px;padding:12px;border:1px solid #e8ad68}
+.pf-simple-metric span{font-size:12px;font-weight:650;color:#5c4531}
+.pf-simple-metric strong{font-size:clamp(20px,3vw,29px);line-height:1.1;color:#713200}
+.pf-simple-metric.done strong{color:#17643a}
+.pf-simple-metric.alert{background:#fff1e9;border-color:#e8a47c}
+.pf-simple-metric.alert strong{color:#a73513}
+.pf-follow-theme-admin .pf-simple-card .pf-follow-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pf-follow-theme-admin .pf-simple-card label{margin-bottom:4px}
+.pf-follow-theme-admin .pf-simple-check{display:flex;flex-direction:row;align-items:center;gap:8px;padding:8px 0}
+.pf-follow-theme-admin .pf-simple-hint{margin:5px 0 12px;color:#526174;font-size:13px}
+.pf-simple-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.pf-simple-actions .btn.primary{min-height:44px}
+.pf-follow-theme-admin .pf-simple-options{margin:10px 0 0;background:#f8fafc;border:1px solid #e2e8f0}
+.pf-simple-options>summary{padding:3px 0;color:#44546a}
+.pf-simple-options[open]>summary{margin-bottom:12px}
+.pf-follow-theme-admin .pf-simple-overview{background:#fff7eb;border-color:#e8ad68}
+.pf-simple-overview[open]>summary{margin-bottom:12px}
+.pf-simple-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.pf-simple-chips>span{font-size:12px;font-weight:650;background:#f4f6f9;padding:5px 10px;border-radius:6px;color:#334155}
+.pf-simple-entry{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #e2e8f0;padding:10px 0}
+.pf-simple-entry>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.pf-simple-entry small{color:#526174;font-size:12px}
+.pf-simple-form{background:#fff7eb;border:1px solid #efc58e;border-radius:12px;padding:12px;margin-top:10px}
+.pf-follow-theme-admin .pf-simple-form h4{margin:0 0 10px}
+.pf-follow-theme-admin .pf-simple-status{position:sticky;top:8px;z-index:5;background:#fff;color:#713200;font-weight:700;box-shadow:0 2px 8px #00000012;margin:0}
+@media(max-width:700px){
+ .pf-simple-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pf-follow-theme-admin .pf-simple-card .pf-follow-fields{grid-template-columns:1fr}
+ .pf-follow-theme-admin .pf-simple-card{padding:12px}
+}
+@media print{.pf-simple-status,.pf-simple-student,.pf-simple-actions{display:none!important}}
