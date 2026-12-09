@@ -524,7 +524,7 @@ function PfmpDebriefModal({student,periods,diplomaCode='',onClose,onSaved}) {
     setBusy(false)
     if(error)setError(toastError(error));else onSaved()
   }
-  return <Modal title="Débrief PFMP — {student.last_name} {student.first_name}" onClose={onClose}><form className="form-grid" onSubmit={submit}>
+  return <Modal title={`Débrief PFMP — ${student.last_name} ${student.first_name}`} onClose={onClose}><form className="form-grid" onSubmit={submit}>
     <label>Période<select value={f.pfmp_period_id} onChange={e=>setF({...f,pfmp_period_id:e.target.value})}><option value="">Sans période</option>{periods.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
     <label>Date<input type="date" value={f.debrief_date} onChange={e=>setF({...f,debrief_date:e.target.value})}/></label>
     <label>Entreprise<input value={f.company} onChange={e=>setF({...f,company:e.target.value})}/></label>
