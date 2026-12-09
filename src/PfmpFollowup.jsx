@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import './PfmpFollowup.css'
 import {recoveryTotals} from './pfmpFollowupMath'
+import PfmpBilan,{absenceTotals,bilanStatus} from './PfmpBilan'
 
 const SEARCH={none:'Aucune démarche engagée',search:'Recherche en cours',waiting:'En attente d’une réponse',found:'Entreprise trouvée',signing:'Convention en cours de signature',signed:'Convention signée'}
 const SEARCH_TONE={none:'bad',search:'warn',waiting:'warn',found:'ok',signing:'ok',signed:'good'}
@@ -159,7 +160,7 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
  function switchTab(next){setTab(next);setFilter('')}
 
  function summary(s){const a=data.admin.find(r=>r.student_id===s.id)||blankAdmin(),r=data.recovery.filter(x=>x.student_id===s.id),t=recoveryTotals(a,r),abs=data.absence.filter(x=>x.student_id===s.id)
-  return {a,t,aj:sum(abs.filter(x=>x.status==='justified'),'equivalent_days'),anj:sum(abs.filter(x=>x.status==='unjustified'),'equivalent_days'),waiting:sum(abs.filter(x=>x.status==='waiting'),'equivalent_days'),search:data.search.find(x=>x.student_id===s.id),debrief:debriefs.find(d=>d.student_id===s.id&&d.pfmp_period_id===periodId)}}
+  return {sid:s.id,a,t,aj:sum(abs.filter(x=>x.status==='justified'),'equivalent_days'),anj:sum(abs.filter(x=>x.status==='unjustified'),'equivalent_days'),waiting:sum(abs.filter(x=>x.status==='waiting'),'equivalent_days'),search:data.search.find(x=>x.student_id===s.id),debrief:debriefs.find(d=>d.student_id===s.id&&d.pfmp_period_id===periodId)}}
  const summaries=useMemo(()=>Object.fromEntries(students.map(s=>[s.id,summary(s)])),[data,students,debriefs,periodId])
  const filters=tab==='search'?{untracked:'Non renseigné',...SEARCH}:{...SITUATION,missing:'Rattrapage restant',attestation:'Attestation manquante',waiting:'Justificatifs en attente'}
  const shown=students.filter(s=>{const x=summaries[s.id];if(!filter)return true
@@ -169,7 +170,7 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
  const counters=useMemo(()=>{const all=Object.values(summaries)
   return {
    search:`${all.filter(x=>['found','signing','signed'].includes(x.search?.status)).length}/${students.length} avec entreprise`,
-   admin:`${all.filter(x=>x.a.id&&x.a.situation!=='pending').length}/${students.length} bilans faits`,
+   admin:`${all.filter(x=>bilanStatus(x.a.id?x.a:null,[],data.recovery.filter(r=>r.student_id===x.sid)).tone==='good').length}/${students.length} bilans complets`,
    debrief:`${all.filter(x=>x.debrief).length}/${students.length} débriefs faits`}},[summaries,students.length])
 
  function csv(){
@@ -211,12 +212,6 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
   <div className="pf-follow-table"><table><thead><tr><th>Élève</th>{tab==='search'?<><th>Situation</th><th>Entreprises</th><th>Dernier entretien</th><th>Prochain point</th></>:<><th>Situation</th><th>Prévus</th><th>Faits</th><th>AJ</th><th>ANJ</th><th>À rattraper</th><th>Attestation</th></>}</tr></thead><tbody>{overviewRows}</tbody></table>{!shown.length&&<p className="pf-hint">Aucun élève ne correspond à ce filtre.</p>}</div>
  </details>
 
- const contacts=<details className="pf-card pf-fold"><summary>Contacts et relances ({own.contact.length})</summary>
-  {own.contact.map(c=><details key={c.id} className="pf-history"><summary>{frDate(c.contact_date)} — {c.interlocutor} · {c.channel}{c.reason?' · '+c.reason:''}</summary><p>{c.summary}</p>{c.action&&<p><b>Action :</b> {c.action}</p>}<p><b>Relance :</b> {frDate(c.next_date)||'—'}</p></details>)}
-  {!readOnly&&<button type="button" className="btn" disabled={disabled} onClick={()=>setContactOpen(v=>!v)}>{contactOpen?'Masquer le formulaire':'+ Ajouter un contact'}</button>}
-  {contactOpen&&<div className="pf-subform"><Fields items={[field('contact_date','Date du contact','date'),field('interlocutor','Interlocuteur','select',INTERLOCUTORS),field('channel','Moyen','select',CHANNELS),field('reason','Motif'),field('summary','Compte rendu','textarea'),field('action','Action à entreprendre','textarea'),field('next_date','Date de relance','date')]} value={contact} onChange={(k,v)=>setContact(o=>({...o,[k]:v}))} disabled={disabled}/><div className="pf-actions">{saveBtn('contact',contact,'Ajouter le contact')}</div></div>}
- </details>
-
  const pronote=<details className="pf-card pf-fold"><summary>Synthèse pour Pronote</summary>
   {draftSummary?<><textarea rows={4} value={draftSummary} onChange={e=>setDraftSummary(e.target.value)}/><div className="pf-actions"><button type="button" className="btn" onClick={async()=>{try{await navigator.clipboard.writeText(draftSummary);notify('Synthèse copiée : collez-la dans Pronote.')}catch{notify('Copie impossible : sélectionnez le texte manuellement.','error')}}}>Copier la synthèse</button></div></>:<p className="pf-hint">{tab==='search'?'Enregistrez un premier entretien pour générer la synthèse.':'Enregistrez le bilan pour générer la synthèse.'}</p>}
  </details>
@@ -239,7 +234,7 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
    </div>
    {cur&&<div className="pf-context-status" aria-label="Situation de l’élève">
     <Pill tone={cur.search?SEARCH_TONE[cur.search.status]:'muted'}>Recherche : {cur.search?SEARCH[cur.search.status]:'non suivie'}</Pill>
-    <Pill tone={SITUATION_TONE[cur.a.situation]}>Bilan : {cur.a.id?SITUATION[cur.a.situation]:'à faire'}</Pill>
+    {(()=>{const b=bilanStatus(cur.a.id?cur.a:null,own.absence,own.recovery);return <Pill tone={b.tone}>Bilan : {b.tone==='muted'?'à faire':b.label.toLowerCase()}</Pill>})()}
     <Pill tone={cur.debrief?'good':'muted'}>Débrief : {cur.debrief?'fait':'à faire'}</Pill>
     {dirty&&<Pill tone="warn">Modifications non enregistrées</Pill>}
    </div>}
@@ -248,7 +243,7 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
   {tab==='debrief'?renderDebrief?.({studentId,periodId,selectStudent:id=>selectStudent(id),selectPeriod:id=>selectPeriod(id)}):<>
   {loading&&<p className="pf-hint">Chargement…</p>}
   {ready&&<>
-   {overview}
+   {tab==='search'&&overview}
    {tab==='search'?<>
     <section className="pf-card">
      <div className="pf-card-head"><h3>Où en est {student?.first_name||'l’élève'} ?</h3>{own.search.length>0&&<span className="pf-hint">{own.search.length} entretien(s)</span>}</div>
@@ -271,46 +266,8 @@ export default function PfmpFollowup({klass,students,periods,debriefs=[],readOnl
      <Fields items={[field('results','Quels résultats as-tu obtenus ?','textarea'),field('difficulties','Quelles difficultés rencontres-tu ?','textarea'),field('actions','Que vas-tu faire d’ici le prochain point ?','textarea'),field('objectives','Objectif pour le prochain entretien','textarea'),field('next_date','Date du prochain entretien','date'),field('notes','Observations et conseils de l’enseignant','textarea')]} value={search} onChange={track(setSearch)} disabled={disabled}/>
      <div className="pf-actions">{saveBtn('search',search,'Enregistrer l’entretien')}</div>
     </section>}
-   </>:<>
-    <div className="pf-simple-metrics">
-     {[['Jours prévus',present(admin.planned_days)?admin.planned_days:'—',''],['Jours effectués',present(admin.worked_days)?admin.worked_days:'—','done'],['Absences',absTotal+' j',absTotal>0?'warn':''],['Reste à rattraper',totals.remaining===null?'—':totals.remaining+' j',totals.remaining>0?'alert':totals.remaining===0?'done':'']].map(([label,value,tone])=><div key={label} className={'pf-simple-metric '+tone}><span>{label}</span><strong>{value}</strong></div>)}
-    </div>
-    <section className="pf-card">
-     <div className="pf-card-head"><h3>1. Bilan du stage</h3><Pill tone={admin.id?(admin.closed?'good':'ok'):'muted'}>{admin.id?(admin.closed?'Bilan clôturé':'Fiche enregistrée'):'À renseigner'}</Pill></div>
-     <p className="pf-hint">Période : {periodText(period)}{plannedSuggestion?` · ${plannedSuggestion} jours ouvrés (lundi-vendredi)`:''}</p>
-     <Fields items={[field('situation','Situation du stage','select',SITUATION),field('company','Entreprise d’accueil'),field('tutor_name','Tuteur')]} value={admin} onChange={adminChange} disabled={disabled}/>
-     <div className="pf-follow-fields">
-      <label>Jours prévus<input type="number" min={0} step="0.5" value={admin.planned_days??''} disabled={disabled} onChange={e=>adminChange('planned_days',e.target.value)}/>{!readOnly&&plannedSuggestion&&String(admin.planned_days)!==String(plannedSuggestion)&&<button type="button" className="pf-link pf-suggest" disabled={disabled} onClick={()=>adminChange('planned_days',plannedSuggestion)}>Utiliser {plannedSuggestion} j (dates de la période)</button>}</label>
-      <label>Jours effectués<input type="number" min={0} step="0.5" value={admin.worked_days??''} disabled={disabled||admin.situation==='complete'} onChange={e=>adminChange('worked_days',e.target.value)}/>{admin.situation==='complete'&&<small className="pf-hint">Égal aux jours prévus (PFMP intégrale).</small>}</label>
-     </div>
-     {['company','student','other','none'].includes(admin.situation)&&<Fields items={[field('interruption_date','Date d’interruption','date'),field('reason','Motif','textarea')]} value={admin} onChange={adminChange} disabled={disabled}/>}
-     <fieldset disabled={disabled}><legend>Documents reçus</legend><div className="pf-follow-checks">{DOCS.map(d=><label key={d} className={admin.documents?.[d]?'is-on':''}><input type="checkbox" checked={!!admin.documents?.[d]} onChange={e=>{setDirty(true);setAdmin(old=>({...old,documents:{...old.documents,[d]:e.target.checked}}))}}/>{d}</label>)}</div></fieldset>
-     <details className="pf-fold-inline"><summary>Plus d’options : retards, dispense, rattrapage validé, clôture</summary>
-      <Fields items={[field('late_count','Nombre de retards','number'),field('waived_days','Jours dispensés (décision autorisée)','number'),...(n(admin.waived_days)>0?[field('waiver_reference','Référence de la décision')]:[]),field('required_recovery_days','Jours à rattraper validés','number',null,'Laisser vide : calcul automatique (jours manquants − dispense).'),field('notes','Observations','textarea'),field('closed','Clôturer le bilan administratif','check')]} value={admin} onChange={adminChange} disabled={disabled}/>
-     </details>
-     {!readOnly&&<div className="pf-actions">{saveBtn('admin',admin,'Enregistrer le bilan')}{dirty&&<span className="pf-hint">Pensez à enregistrer avant de changer d’élève.</span>}</div>}
-    </section>
-    <section className="pf-card">
-     <div className="pf-card-head"><h3>2. Absences</h3>{!readOnly&&<button type="button" className="btn primary" disabled={disabled} onClick={openAbsence}>+ Ajouter une absence</button>}</div>
-     <div className="pf-chips"><span>Justifiées : {countAbs('justified')} j</span><span>Non justifiées : {countAbs('unjustified')} j</span><span className={countAbs('waiting')>0?'warn':''}>En attente : {countAbs('waiting')} j</span></div>
-     {own.absence.length===0&&<p className="pf-hint">Aucune absence enregistrée.</p>}
-     {[...own.absence].sort((a,b)=>String(a.absence_date).localeCompare(String(b.absence_date))).map(a=><div className="pf-entry" key={a.id}><div><strong>{frDate(a.absence_date)} · {a.equivalent_days} j</strong><small>{ABSENCE[a.status]}{a.proof_received?' · '+PROOF[a.proof]+' reçu':' · Justificatif non reçu'}</small></div>{!readOnly&&<button type="button" className="btn small" disabled={disabled} onClick={()=>{setAbsence(a);setAbsenceOpen(true)}}>Modifier</button>}</div>)}
-     {absenceOpen&&<div className="pf-subform"><h4>{absence.id?'Modifier l’absence':'Nouvelle absence'}</h4>
-      <Fields items={[field('absence_date','Date','date'),field('duration_unit','Durée','select',{day:'1 journée',half:'½ journée',hour:'Quelques heures'}),...(absence.duration_unit==='hour'?[field('duration','Nombre d’heures','number'),field('equivalent_days','Équivalent en jours','number',null,'Ex. : 3 h sur une journée de 7 h ≈ 0,5')]:[]),field('status','Justification','select',ABSENCE),field('proof','Justificatif','select',PROOF),...(absence.proof!=='none'?[field('proof_received','Justificatif reçu','check')]:[]),field('notes','Observation (sans information médicale)','textarea')]} value={absence} onChange={absenceChange} disabled={disabled}/>
-      <div className="pf-actions">{saveBtn('absence',absence,'Enregistrer l’absence')}<button type="button" className="btn" disabled={busy} onClick={()=>setAbsenceOpen(false)}>Annuler</button></div></div>}
-    </section>
-    <section className="pf-card">
-     <div className="pf-card-head"><h3>3. Rattrapage</h3>{!readOnly&&<button type="button" className="btn primary" disabled={disabled} onClick={openRecovery}>+ Ajouter une période</button>}</div>
-     <div className="pf-chips"><span>À rattraper : {totals.target??'—'} j</span><span>Effectués : {totals.completed} j</span><span className={totals.remaining>0?'warn':''}>Restants : {totals.remaining??'—'} j</span></div>
-     {own.recovery.length===0&&<p className="pf-hint">{totals.remaining===0?'Aucun rattrapage nécessaire.':totals.remaining===null?'Renseignez et enregistrez le bilan pour calculer le rattrapage.':'Aucune période de rattrapage enregistrée.'}</p>}
-     {own.recovery.map(r=><div className="pf-entry" key={r.id}><div><strong>{frDate(r.start_date)||'—'} → {frDate(r.end_date)||'—'} · {r.company||'Entreprise à préciser'}</strong><small>{RECOVERY[r.status]} · {r.completed_days}/{r.planned_days} j effectués</small></div>{!readOnly&&<button type="button" className="btn small" disabled={disabled} onClick={()=>{setRecovery(r);setRecoveryOpen(true)}}>Modifier</button>}</div>)}
-     {recoveryOpen&&<div className="pf-subform"><h4>{recovery.id?'Modifier la période':'Nouvelle période de rattrapage'}</h4>
-      <Fields items={[field('start_date','Du','date'),field('end_date','Au','date'),field('company','Entreprise de rattrapage'),field('planned_days','Jours prévus','number'),field('status','Statut','select',RECOVERY),...(recovery.status==='partial'?[field('completed_days','Jours effectués','number')]:[]),field('notes','Observation','textarea')]} value={recovery} onChange={recoveryChange} disabled={disabled}/>
-      <div className="pf-actions">{saveBtn('recovery',recovery,'Enregistrer la période')}<button type="button" className="btn" disabled={busy} onClick={()=>setRecoveryOpen(false)}>Annuler</button></div></div>}
-    </section>
-   </>}
-   {contacts}
-   {pronote}
+   </>:<PfmpBilan klass={klass} students={students} period={period} periodId={periodId} data={data} setData={setData} studentId={studentId} selectStudent={id=>selectStudent(id)} readOnly={readOnly} debriefs={debriefs} notify={notify} setDirty={setDirty} plannedSuggestion={plannedSuggestion}/>}
+   {tab==='search'&&pronote}
   </>}
   </>}
   </>}
