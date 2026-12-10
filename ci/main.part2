@@ -387,10 +387,28 @@ function ImportStudentsModal({klass,onClose,onImported}) {
     setBusy(true)
     setError('')
     try{
-      const rows=preview.filter(r=>r.last_name?.trim()&&r.first_name?.trim()).map(({_review,...row})=>row)
+      const seen=new Set(),droppedInFile=[]
+      const rows=preview.filter(r=>r.last_name?.trim()&&r.first_name?.trim()).map(({_review,...row})=>{
+        const email=String(row.email||'').trim().toLowerCase()
+        if(email&&seen.has(email)){droppedInFile.push(`${row.last_name} ${row.first_name}`);return {...row,email:null}}
+        if(email)seen.add(email)
+        return {...row,email:email||null}
+      })
       if(!rows.length){setError('Complétez les noms et prénoms avant de lancer l’import.');return}
       const {error:insertError}=await supabase.from('pp_students').insert(rows)
-      if(insertError)throw insertError
+      const dropped=[...droppedInFile],failed=[]
+      if(insertError){
+        if(!isDuplicateEmailError(insertError))throw insertError
+        // Une ou plusieurs adresses sont déjà l'identifiant d'un autre élève (autre classe, année précédente…) :
+        // on importe élève par élève et, en cas de conflit, sans l'adresse e-mail.
+        for(const row of rows){
+          let {error}=await supabase.from('pp_students').insert(row)
+          if(error&&row.email&&isDuplicateEmailError(error)){({error}=await supabase.from('pp_students').insert({...row,email:null}));if(!error)dropped.push(`${row.last_name} ${row.first_name} (${row.email})`)}
+          if(error)failed.push(`${row.last_name} ${row.first_name} : ${toastError(error)}`)
+        }
+      }
+      if(failed.length){setError(`${rows.length-failed.length} élève(s) importé(s). Échec pour : ${failed.join(' ; ')}`);return}
+      if(dropped.length)window.alert(`${rows.length} élève(s) importé(s).\n\n${dropped.length} élève(s) importé(s) sans adresse e-mail, car cette adresse est déjà utilisée comme identifiant par un autre élève (autre classe ou année précédente) ou apparaît deux fois dans le fichier :\n- ${dropped.join('\n- ')}\n\nVous pourrez ajouter une autre adresse dans l’onglet Accès élève.`)
       onImported()
     }catch(e){
       setError('Enregistrement impossible : '+toastError(e))
