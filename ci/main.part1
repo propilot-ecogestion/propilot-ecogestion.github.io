@@ -33,7 +33,13 @@ const GROUP_LABELS = {
   G4B: "Prospecter et valoriser l’offre commerciale",
 }
 
+function isDuplicateEmailError(error) {
+  const text=String(error?.message||'')+' '+String(error?.details||'')
+  return error?.code==='23505'&&/email/i.test(text)||/pp_students_unique_login_email_idx/.test(text)
+}
+
 function toastError(error) {
+  if(isDuplicateEmailError(error))return 'Cette adresse e-mail est déjà utilisée comme identifiant par un autre élève (autre classe ou année précédente). Utilisez une autre adresse ou laissez le champ vide.'
   return error?.message || String(error || 'Une erreur est survenue.')
 }
 
