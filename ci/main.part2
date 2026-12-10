@@ -26,8 +26,8 @@
         <div className="reference-brand-zone">
           <InstitutionalIdentity establishment={klass.pp_establishments}/>
           <div className="reference-title-zone">
-            <h1>Progression pédagogique partagée · {diplomaTitle} · {teacherTitle}</h1>
-            <p><b>{klass.pp_establishments?.name||'Établissement'}</b>{klass.pp_establishments?.city?` · ${klass.pp_establishments.city}`:''} · {diplomaSubtitle} · {klass.school_year}</p>
+            <h1 title={`${klass.name} · ${diplomaTitle} · ${teacherTitle}`}>{klass.name} · {tab==='progression'?'Progression pédagogique partagée':tab==='settings'?'Réglages de la classe':(tabs.find(t=>t[0]===tab)?.[1]||'')}</h1>
+            <p><b>{klass.pp_establishments?.name||'Établissement'}</b>{klass.pp_establishments?.city?` · ${klass.pp_establishments.city}`:''} · {diplomaSubtitle} · {klass.school_year}{teacherTitle?` · ${teacherTitle}`:''}</p>
           </div>
         </div>
         <div className="reference-header-actions no-print">
@@ -35,7 +35,7 @@
           <button className="reference-user-pill" type="button"><UserCheck/>{profile?.display_name||'Enseignant'}</button>
           <button className="reference-logout" onClick={onSignOut}>Se déconnecter</button>
           {access.can_manage&&<button className="reference-settings-btn" title="Réglages de la classe" onClick={()=>setTab('settings')}><Settings/></button>}
-          {!readOnly&&<button className="reference-add-btn" onClick={addContext}><Plus/> Ajouter</button>}
+          {!readOnly&&<button className="reference-add-btn" onClick={addContext} style={tab==='progression'?undefined:{display:'none'}} title="Ajouter un contexte à la progression"><Plus/> Ajouter un contexte</button>}
         </div>
       </header>
       <nav className="reference-primary-tabs no-print">
@@ -58,10 +58,96 @@
 
 function SynthesisCompetenciesTab({klass,readOnly=false}){
   return <SynthesisV14 klass={klass} readOnly={readOnly}/>
-  const [sub,setSub]=useState('summary')
-  return <div className="reference-synthesis-shell"><div className="reference-secondary-tabs no-print"><button className={sub==='summary'?'active':''} onClick={()=>setSub('summary')}><BarChart3/>Synthèse de la classe</button><button className={sub==='positioning'?'active':''} onClick={()=>setSub('positioning')}><CheckCircle2/>Positionnement final</button></div>{sub==='summary'?<ClassSynthesisTab klass={klass}/>:<FinalPositioningTab klass={klass} readOnly={readOnly}/>}</div>
 }
 
+const ACCESS_MODULES=[['self_assessment','Auto-évaluation'],['teacher_positions','Positionnements professeur'],['teacher_comments','Commentaires professeur'],['pfmp','Débriefs PFMP'],['synthesis','Synthèse de fin de cycle'],['ccf','Dépôts et suivi CCF'],['progression','Progression'],['reports','Rapports']]
+function printAccessCodes(klass,codes){
+  const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+  const url=window.location.origin+window.location.pathname
+  const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Codes ProPilot ${esc(klass.name)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#0f172a}h1{font-size:15pt;margin:0 0 4mm}.grid{display:grid;grid-template-columns:1fr 1fr;gap:5mm}.card{border:1.5px dashed #64748b;border-radius:3mm;padding:4mm 5mm;break-inside:avoid}.card h2{font-size:12pt;margin:0 0 2mm}.card p{margin:1.2mm 0;font-size:10pt}.code{font-family:monospace;font-size:15pt;font-weight:bold;letter-spacing:1px}.hint{font-size:8.5pt;color:#475569}</style></head><body><h1>Codes de connexion ProPilot — ${esc(klass.name)} (${esc(klass.school_year||'')})</h1><div class="grid">${codes.map(c=>`<div class="card"><h2>${esc(c.name)}</h2><p>Site : ${esc(url)}</p><p>Identifiant : <b>${esc(c.email)}</b></p><p>Mot de passe : <span class="code">${esc(c.code)}</span></p><p class="hint">Code personnel à ne pas communiquer. En cas de perte, demandez un nouveau code à votre professeur.</p></div>`).join('')}</div></body></html>`
+  const frame=document.createElement('iframe');frame.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+  document.body.appendChild(frame);frame.contentDocument.open();frame.contentDocument.write(html);frame.contentDocument.close()
+  setTimeout(()=>{frame.contentWindow.focus();frame.contentWindow.print();setTimeout(()=>frame.remove(),3000)},300)
+}
+function ClassAccessOverview({klass,students,readOnly,selectedId,onSelect,onReload}){
+  const modules=ACCESS_MODULES.filter(([k])=>klass.diploma_code!=='2MRC'||k!=='ccf')
+  const [emails,setEmails]=useState({})
+  const [classVisibility,setClassVisibility]=useState({})
+  const [busy,setBusy]=useState('')
+  const [msg,setMsg]=useState('')
+  const [codes,setCodes]=useState([])
+  useEffect(()=>{setEmails(Object.fromEntries(students.map(s=>[s.id,s.email||''])))},[students])
+  useEffect(()=>{const first=students.find(s=>s.access_enabled)||students[0];setClassVisibility({...(first?.visibility||{})})},[klass.id,students.length])
+  const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+  const changedEmails=students.filter(s=>!s.student_user_id&&(emails[s.id]||'').trim().toLowerCase()!==String(s.email||'').trim().toLowerCase())
+  const withEmail=students.filter(s=>s.email)
+  const enabled=students.filter(s=>s.access_enabled)
+  const withAccount=students.filter(s=>s.student_user_id)
+  const missingCodes=students.filter(s=>s.email&&s.access_enabled&&!s.student_user_id)
+  async function saveEmails(){
+    const bad=changedEmails.filter(s=>(emails[s.id]||'').trim()&&!validEmail((emails[s.id]||'').trim()))
+    if(bad.length){setMsg('Adresse invalide pour : '+bad.map(s=>s.first_name+' '+s.last_name).join(', '));return}
+    setBusy('emails');setMsg('')
+    for(const s of changedEmails){const v=(emails[s.id]||'').trim().toLowerCase()||null;const {error}=await supabase.from('pp_students').update({email:v}).eq('id',s.id).eq('class_id',klass.id);if(error){setMsg(toastError(error));setBusy('');return}}
+    setBusy('');setMsg(changedEmails.length+' adresse(s) enregistrée(s).');await onReload()
+  }
+  async function enableAll(){
+    const todo=withEmail.filter(s=>!s.access_enabled)
+    if(!todo.length){setMsg('Tous les élèves ayant une adresse ont déjà l’accès.');return}
+    setBusy('enable');setMsg('')
+    const {error}=await supabase.from('pp_students').update({access_enabled:true}).in('id',todo.map(s=>s.id)).eq('class_id',klass.id)
+    setBusy('');setMsg(error?toastError(error):`Accès activé pour ${todo.length} élève(s).`);await onReload()
+  }
+  function toggleClassVisibility(key){
+    const v={...classVisibility,[key]:!classVisibility[key]}
+    if(key==='teacher_comments'&&v.teacher_comments)v.teacher_positions=true
+    if(key==='teacher_positions'&&!v.teacher_positions)v.teacher_comments=false
+    setClassVisibility(v)
+  }
+  async function applyVisibility(){
+    if(!students.length||!confirm(`Appliquer ces droits de consultation aux ${students.length} élève(s) de la classe ?`))return
+    setBusy('visibility');setMsg('')
+    const {error}=await supabase.from('pp_students').update({visibility:classVisibility}).eq('class_id',klass.id)
+    setBusy('');setMsg(error?toastError(error):'Droits appliqués à toute la classe.');await onReload()
+  }
+  async function generateMissing(){
+    if(!missingCodes.length)return
+    if(!confirm(`Générer un code de connexion pour ${missingCodes.length} élève(s) ? Les codes s’affichent une seule fois : imprimez-les tout de suite.`))return
+    setBusy('codes');setMsg('');const out=[],errors=[]
+    for(const s of missingCodes){
+      const {data,error}=await supabase.functions.invoke('generate-student-code',{body:{student_id:s.id}})
+      if(error||!data?.code)errors.push(s.first_name+' '+s.last_name);else out.push({name:`${s.last_name} ${s.first_name}`,email:data.email,code:data.code})
+      setMsg(`Génération… ${out.length+errors.length}/${missingCodes.length}`)
+    }
+    setCodes(out);setBusy('')
+    setMsg(`${out.length} code(s) générés.`+(errors.length?` Échec pour : ${errors.join(', ')}.`:'')+(out.length?' Imprimez la feuille des codes maintenant.':''))
+    await onReload()
+  }
+  return <div className="access-class">
+    <div className="access-class-steps">
+      {[['1','Adresses e-mail',`${withEmail.length}/${students.length}`],['2','Accès activé',`${enabled.length}/${students.length}`],['3','Comptes créés',`${withAccount.length}/${students.length}`]].map(([n,l,v])=><div key={n}><b>{n}</b><span>{l}</span><strong>{v}</strong></div>)}
+    </div>
+    <div className="table-card access-class-table"><table><thead><tr><th>Élève</th><th>Adresse e-mail (identifiant)</th><th>Accès</th><th>Compte</th></tr></thead><tbody>
+      {students.map(s=><tr key={s.id} className={s.id===selectedId?'pf-row-active':''}>
+        <td><button type="button" className="pf-link" onClick={()=>onSelect(s.id)}>{s.last_name} {s.first_name}</button></td>
+        <td><input type="email" aria-label={'Adresse de '+s.first_name} placeholder="prenom.nom@…" value={emails[s.id]??''} disabled={readOnly||!!s.student_user_id} onChange={e=>setEmails(v=>({...v,[s.id]:e.target.value}))}/></td>
+        <td>{s.access_enabled?<span className="badge success">Activé</span>:<span className="badge muted">Désactivé</span>}</td>
+        <td>{s.student_user_id?<span className="badge success">Compte créé</span>:s.email&&s.access_enabled?<span className="badge warning">Code à générer</span>:<span className="badge muted">—</span>}</td>
+      </tr>)}
+    </tbody></table></div>
+    {!readOnly&&<div className="row wrap access-class-actions">
+      <button type="button" className="btn" disabled={!!busy||!changedEmails.length} onClick={saveEmails}><Save size={16}/>{busy==='emails'?'Enregistrement…':`Enregistrer les adresses${changedEmails.length?' ('+changedEmails.length+')':''}`}</button>
+      <button type="button" className="btn" disabled={!!busy} onClick={enableAll}>{busy==='enable'?'Activation…':'Activer l’accès pour tous'}</button>
+      <button type="button" className="btn primary" disabled={!!busy||!missingCodes.length} onClick={generateMissing}><ShieldCheck size={16}/>{busy==='codes'?'Génération…':`Générer les codes manquants (${missingCodes.length})`}</button>
+      {codes.length>0&&<button type="button" className="btn primary" onClick={()=>printAccessCodes(klass,codes)}>Imprimer la feuille des codes (PDF)</button>}
+    </div>}
+    <details className="access-class-visibility"><summary>Droits de consultation pour toute la classe</summary>
+      <div className="access-v14-modules">{modules.map(([key,label])=><label key={key}><input type="checkbox" disabled={readOnly} checked={!!classVisibility[key]} onChange={()=>toggleClassVisibility(key)}/>{label}</label>)}</div>
+      {!readOnly&&<button type="button" className="btn primary" disabled={!!busy} onClick={applyVisibility}><Save size={16}/>{busy==='visibility'?'Application…':'Appliquer à toute la classe'}</button>}
+    </details>
+    {msg&&<div className="form-message" role="status">{msg}</div>}
+  </div>
+}
 function StudentAccessTab({klass,readOnly=false}){
   const [students,setStudents]=useState([])
   const [selectedId,setSelectedId]=useState('')
@@ -116,7 +202,9 @@ function StudentAccessTab({klass,readOnly=false}){
   const modules=[['self_assessment','Auto-évaluation'],['teacher_positions','Positionnements professeur'],['teacher_comments','Commentaires professeur'],['pfmp','Débriefs PFMP'],['synthesis','Synthèse de fin de cycle'],...(klass.diploma_code==='2MRC'?[]:[['ccf','Dépôts et suivi CCF']]),['progression','Progression'],['reports','Rapports']]
   return <section className="panel reference-access-panel" style={{background:'#fff',borderRadius:18,padding:18}}>
     <div className="panel-head"><div><h2 style={{margin:0}}>Accès élève & visibilité</h2><p>Le professeur choisit ce que l’élève peut consulter. L’auto-évaluation peut rester accessible sans publier les commentaires ou les positionnements professeur.</p></div></div>
-    <div className="access-v14-selectors"><label>Classe<input value={klass.name+' · '+klass.school_year} disabled/></label><label>Élève<select value={selectedId} onChange={e=>setSelectedId(e.target.value)}>{students.map(s=><option key={s.id} value={s.id}>{s.last_name} {s.first_name}</option>)}</select></label></div>
+    <ClassAccessOverview klass={klass} students={students} readOnly={readOnly} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTimeout(()=>document.getElementById('access-student-detail')?.scrollIntoView({behavior:'smooth',block:'start'}),60)}} onReload={load}/>
+    <h3 className="access-detail-title" id="access-student-detail">Réglage individuel</h3>
+    <div className="access-v14-selectors"><label>Élève<select value={selectedId} onChange={e=>setSelectedId(e.target.value)}>{students.map(s=><option key={s.id} value={s.id}>{s.last_name} {s.first_name}</option>)}</select></label></div>
     {selected&&form?<div className="access-v14-detail"><h3>{selected.last_name} {selected.first_name}</h3>
       <div className="access-v14-notice"><label style={{display:'block',fontWeight:700}}>Identifiant élève — Adresse e-mail<input type="email" placeholder="exemple@domaine.fr" value={emailDraft} disabled={readOnly||!!selected.student_user_id} onChange={e=>setEmailDraft(e.target.value)} style={{width:'100%',maxWidth:430,marginTop:7,background:'#fff'}}/></label>{!emailDraft.trim()&&<p style={{color:'#dc2626',fontWeight:700,marginTop:7}}>Adresse e-mail à renseigner pour activer la connexion élève.</p>}{emailDraft.trim()!==String(selected.email||'').trim()&&<p style={{color:'#b45309',marginTop:7}}>Enregistrez les droits pour sauvegarder cette adresse avant de générer un code.</p>}<p>L’élève se connecte avec ses identifiants personnels. Ses droits sont contrôlés côté serveur.</p></div>
       <label className="access-v14-toggle"><input type="checkbox" disabled={readOnly} checked={form.access_enabled} onChange={e=>setForm({...form,access_enabled:e.target.checked})}/> Autoriser l’accès élève</label>
@@ -127,7 +215,7 @@ function StudentAccessTab({klass,readOnly=false}){
       <div className="access-v14-notice">L’élève se connecte avec son adresse e-mail et le code communiqué (dans le champ « Mot de passe »). En cas de perte, générez un nouveau code.</div>
     </div>:<div className="small-empty">Aucun élève dans cette classe.</div>}
     {message&&<div className="form-message" role="status">{message}</div>}
-    <p style={{fontSize:12,color:"#64748b",margin:"12px 2px 0",lineHeight:1.5}}><strong>À suivre dans cet ordre :</strong> 1. Renseigner l’adresse e-mail ci-dessus → 2. Autoriser l’accès élève → 3. Enregistrer les droits → 4. Générer le code élève.</p>
+    <p style={{fontSize:12,color:"#64748b",margin:"12px 2px 0",lineHeight:1.5}}><strong>Pour toute la classe :</strong> 1. Saisir les adresses dans le tableau → 2. Activer l’accès pour tous → 3. Choisir les droits de consultation → 4. Générer les codes manquants puis imprimer la feuille des codes.</p>
   </section>
 }
 
@@ -150,13 +238,25 @@ function StudentsTab({ klass, readOnly=false, isPrimaryOwner=false, onClassDelet
     if(error){setDeleteError(toastError(error));return}
     onClassDeleted?.()
   }
-  async function load() { const {data}=await supabase.from('pp_students').select('*').eq('class_id',klass.id).order('last_name'); setStudents(data||[]) }
+  const [indicators,setIndicators]=useState({})
+  async function load() {
+    const {data}=await supabase.from('pp_students').select('*').eq('class_id',klass.id).order('last_name'); setStudents(data||[])
+    const ids=(data||[]).map(s=>s.id); if(!ids.length){setIndicators({});return}
+    const [ev,adm]=await Promise.all([
+      supabase.from('pp_teacher_evaluations').select('student_id,assessed_at').in('student_id',ids),
+      supabase.from('pp_pfmp_admin').select('student_id,situation,documents,closed').eq('class_id',klass.id)
+    ])
+    const out={}
+    for(const e of ev.data||[]){const o=out[e.student_id]||(out[e.student_id]={evals:0,last:null,pfmp:[]});o.evals++;if(!o.last||e.assessed_at>o.last)o.last=e.assessed_at}
+    for(const a of adm.data||[]){const o=out[a.student_id]||(out[a.student_id]={evals:0,last:null,pfmp:[]});o.pfmp.push(a)}
+    setIndicators(out)
+  }
   useEffect(()=>{load()},[klass.id])
   const filtered=students.filter(s=>`${s.last_name} ${s.first_name}`.toLowerCase().includes(q.toLowerCase()))
-  if (selected) return <StudentDetail klass={klass} student={selected} readOnly={readOnly} initialEdit={editSelected} onBack={()=>{setSelected(null);setEditSelected(false);load()}} />
+  if (selected) return <StudentDetail key={selected.id} klass={klass} student={selected} students={filtered.length?filtered:students} onNavigate={s=>{setEditSelected(false);setSelected(s)}} readOnly={readOnly} initialEdit={editSelected} onBack={()=>{setSelected(null);setEditSelected(false);load()}} />
   return <>
-    <div className="toolbar wrap"><div className="search"><Search size={18}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher un élève"/></div><div className="row">{!readOnly&&<><button className="btn" onClick={()=>setShowImport(true)}><Upload/>Importer CSV</button><button className="btn primary" onClick={()=>setShowAdd(true)}><Plus/>Ajouter un élève</button></>}{isPrimaryOwner&&<button type="button" className="btn danger" onClick={deleteClass} disabled={deletingClass} style={{borderColor:"#ff8d9d",background:"#fff4f5",color:"#c90037",fontWeight:800}}><Trash2 size={16}/>{deletingClass?"Suppression…":"Supprimer la classe"}</button>}</div></div>{deleteError&&<div role="alert" className="error-box">{deleteError}</div>}
-    <div className="propilot-student-cards" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))',gap:12}}>{filtered.map(s=><article key={s.id} style={{border:'1px solid #dce5f2',borderRadius:16,padding:'14px 16px',background:'#fff',display:'flex',flexDirection:'column',gap:8,minWidth:0}}><div style={{minWidth:0}}><strong style={{fontSize:16,color:'#152540'}}>{s.last_name} {s.first_name}</strong><div style={{fontSize:12,color:'#64748b',marginTop:3,overflowWrap:'anywhere'}}>{[s.group_name,s.email].filter(Boolean).join(' · ')}</div></div><div style={{display:'flex',gap:7,flexWrap:'wrap'}}>{!readOnly&&<button className="btn small" onClick={()=>{setEditSelected(true);setSelected(s)}}><Pencil size={14}/> Modifier</button>}<button className="btn small" onClick={()=>{setEditSelected(false);setSelected(s)}}>Synthèse <ChevronRight size={14}/></button></div></article>)}</div>{filtered.length===0 && <div className="small-empty">Aucun élève.</div>}
+    <div className="toolbar wrap"><div className="search"><Search size={18}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher un élève"/></div><div className="row">{!readOnly&&<><button className="btn" onClick={()=>setShowImport(true)}><Upload/>Importer CSV</button><button className="btn primary" onClick={()=>setShowAdd(true)}><Plus/>Ajouter un élève</button></>}</div></div>{deleteError&&<div role="alert" className="error-box">{deleteError}</div>}
+    <div className="propilot-student-cards" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))',gap:12}}>{filtered.map(s=><article key={s.id} style={{border:'1px solid #dce5f2',borderRadius:16,padding:'14px 16px',background:'#fff',display:'flex',flexDirection:'column',gap:8,minWidth:0}}><div style={{minWidth:0}}><strong style={{fontSize:16,color:'#152540'}}>{s.last_name} {s.first_name}</strong><div style={{fontSize:12,color:'#64748b',marginTop:3,overflowWrap:'anywhere'}}>{[s.group_name,s.email].filter(Boolean).join(' · ')}</div></div>{(()=>{const ind=indicators[s.id]||{evals:0,last:null,pfmp:[]};const pf=ind.pfmp.filter(a=>a.situation&&a.situation!=='pending');const pfOk=pf.filter(a=>a.closed).length;return <div className="student-card-indicators"><span className={ind.evals?'on':''} title="Évaluations saisies">{ind.evals} éval.{ind.last?` · ${new Date(ind.last).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})}`:''}</span><span className={pf.length?(pfOk===pf.length?'on':'warn'):''} title="Bilans PFMP">PFMP {pf.length?`${pfOk}/${pf.length} bilan${pf.length>1?'s':''} complet${pfOk>1?'s':''}`:'—'}</span><span className={s.student_user_id?'on':s.access_enabled?'warn':''} title="Espace élève">{s.student_user_id?'Compte élève ✓':s.access_enabled?'Code à générer':'Sans accès'}</span></div>})()}<div style={{display:'flex',gap:7,flexWrap:'wrap'}}>{!readOnly&&<button className="btn small" onClick={()=>{setEditSelected(true);setSelected(s)}}><Pencil size={14}/> Modifier</button>}<button className="btn small" onClick={()=>{setEditSelected(false);setSelected(s)}}>Fiche élève <ChevronRight size={14}/></button></div></article>)}</div>{filtered.length===0 && <div className="small-empty">Aucun élève.</div>}
     {!readOnly && showAdd && <AddStudentModal klass={klass} onClose={()=>setShowAdd(false)} onCreated={()=>{setShowAdd(false);load()}}/>}
     {!readOnly && showImport && <ImportStudentsModal klass={klass} onClose={()=>setShowImport(false)} onImported={()=>{setShowImport(false);load()}}/>}
   </>
@@ -330,7 +430,12 @@ function ImportStudentsModal({klass,onClose,onImported}) {
   </Modal>
 }
 
-function StudentDetail({ klass, student, readOnly=false, initialEdit=false, onBack }) {
+function StudentDetail({ klass, student, students=[], onNavigate, readOnly=false, initialEdit=false, onBack }) {
+  const navIndex=students.findIndex(s=>s.id===student.id)
+  const prevStudent=navIndex>0?students[navIndex-1]:null,nextStudent=navIndex>=0&&navIndex<students.length-1?students[navIndex+1]:null
+  const [pfmpAdmin,setPfmpAdmin]=useState([])
+  const [pfmpAbsences,setPfmpAbsences]=useState([])
+  const [pfmpRecoveries,setPfmpRecoveries]=useState([])
   const [tab,setTab]=useState('summary')
   const [settings,setSettings]=useState({note_enabled:true,note_mapping:{N:5,D:10,A:15,E:20},synthesis_mode:'latest_per_competency'})
   const [evaluations,setEvaluations]=useState([])
@@ -362,19 +467,27 @@ function StudentDetail({ klass, student, readOnly=false, initialEdit=false, onBa
     ])
     if(setR.data)setSettings(setR.data); setEvaluations(evR.data||[]); setSelfEvaluations(seR.data||[]); setPfmpPeriods(ppR.data||[]); setPfmpDebriefs(pdR.data||[]); setExamResults(erR.data||[]); setExams(exR.data||[]); setDocuments(docR.data||[]); setCcfRequirements(reqR.data||[]); setFinalPositions(fpR.data||[]); setManualGrade(gradeR.data||null)
   }
-  useEffect(()=>{loadAll()},[student.id])
+  async function loadPfmpBilan(){
+    const [a,b,c]=await Promise.all([
+      supabase.from('pp_pfmp_admin').select('*').eq('class_id',klass.id).eq('student_id',student.id),
+      supabase.from('pp_pfmp_absences').select('*').eq('class_id',klass.id).eq('student_id',student.id),
+      supabase.from('pp_pfmp_recoveries').select('*').eq('class_id',klass.id).eq('student_id',student.id)
+    ])
+    setPfmpAdmin(a.data||[]);setPfmpAbsences(b.data||[]);setPfmpRecoveries(c.data||[])
+  }
+  useEffect(()=>{loadAll();loadPfmpBilan()},[student.id])
   const synthesis=useMemo(()=>computeSynthesis(evaluations,settings.note_mapping,settings.synthesis_mode),[evaluations,settings])
 
   async function deleteStudent(){ if(!confirm(`Supprimer ${student.first_name} ${student.last_name} et toutes ses données ?`))return; const {error}=await supabase.from('pp_students').delete().eq('id',student.id); if(error)setMessage(toastError(error)); else onBack() }
 
   return <>
-    <div className="student-detail-head no-print"><button className="back-link" onClick={onBack}><ArrowLeft size={17}/> Liste des élèves</button><div className="row"><button className="btn" onClick={()=>window.print()}><Printer/>Imprimer synthèse</button>{!readOnly&&<><button className="btn" onClick={()=>setEditOpen(true)}><Pencil/>Modifier</button><button className="btn danger" onClick={deleteStudent}><Trash2/>Supprimer</button></>}</div></div>
+    <div className="student-detail-head no-print"><div className="row student-nav"><button className="back-link" onClick={onBack}><ArrowLeft size={17}/> Liste des élèves</button>{students.length>1&&navIndex>=0&&<span className="student-nav-arrows"><button type="button" className="btn small" disabled={!prevStudent} onClick={()=>prevStudent&&onNavigate?.(prevStudent)} aria-label="Élève précédent">‹</button><span>{navIndex+1} / {students.length}</span><button type="button" className="btn small" disabled={!nextStudent} onClick={()=>nextStudent&&onNavigate?.(nextStudent)} aria-label="Élève suivant">›</button></span>}</div><div className="row"><button className="btn" onClick={()=>window.print()}><Printer/>Imprimer synthèse</button>{!readOnly&&<><button className="btn" onClick={()=>setEditOpen(true)}><Pencil/>Modifier</button><button className="btn danger" onClick={deleteStudent}><Trash2/>Supprimer</button></>}</div></div>
     <div className="student-hero printable"><div className="avatar big">{student.first_name?.[0]}{student.last_name?.[0]}</div><div><h2>{student.first_name} {student.last_name}</h2><p>{klass.name} {student.group_name?`• ${student.group_name}`:''}</p><div className="row"><StatusBadge ok={student.access_enabled}>{student.access_enabled?'Espace élève activé':'Espace élève désactivé'}</StatusBadge>{student.email&&<span className="badge info">{student.email}</span>}</div></div></div>
     {message&&<div className="form-message no-print">{message}</div>}
     <div className="tabs scroll-tabs no-print">{[['summary','Synthèse',BarChart3],['evaluations','Évaluations',ClipboardCheck],['pfmp','PFMP',BriefcaseBusiness],['ccf','CCF',ListChecks],['documents','Documents',FolderOpen]].map(([k,l,I])=><button key={k} className={tab===k?'active':''} onClick={()=>setTab(k)}><I size={17}/>{l}</button>)}</div>
     <div className="printable">{tab==='summary'&&<StudentSummary student={student} synthesis={synthesis} evaluations={evaluations} finalPositions={finalPositions} noteEnabled={settings.note_enabled} synthesisMode={settings.synthesis_mode} noteMapping={settings.note_mapping} manualGrade={manualGrade} readOnly={readOnly} onRefresh={loadAll}/>}</div>
     {tab==='evaluations'&&<EvaluationHistory evaluations={evaluations} selfEvaluations={selfEvaluations} readOnly={readOnly} onRefresh={loadAll}/>} 
-    {tab==='pfmp'&&<StudentPfmp student={student} periods={pfmpPeriods} debriefs={pfmpDebriefs} readOnly={readOnly} onRefresh={loadAll}/>} 
+    {tab==='pfmp'&&<StudentPfmp student={student} periods={pfmpPeriods} debriefs={pfmpDebriefs} admin={pfmpAdmin} absences={pfmpAbsences} recoveries={pfmpRecoveries}/>} 
     {tab==='ccf'&&<StudentCcf student={student} exams={exams} results={examResults} documents={documents} requirements={ccfRequirements} readOnly={readOnly} onRefresh={loadAll}/>} 
     {tab==='documents'&&<StudentDocuments student={student} documents={documents} readOnly={readOnly} onRefresh={loadAll}/>} 
     {!readOnly&&editOpen&&<EditStudentModal student={student} onClose={()=>setEditOpen(false)} onSaved={()=>{setEditOpen(false);onBack()}}/>}
@@ -382,6 +495,7 @@ function StudentDetail({ klass, student, readOnly=false, initialEdit=false, onBa
 }
 
 function StudentSummary({ student, synthesis, evaluations, finalPositions, noteEnabled, synthesisMode='latest_per_competency', noteMapping={N:5,D:10,A:15,E:20}, manualGrade=null, readOnly=false, onRefresh }) {
+  const LEVELS=levelsWith(useLevelLabels(student?.class_id))
   const [saving,setSaving]=useState('')
   const [comments,setComments]=useState({})
   const [noteHelpOpen,setNoteHelpOpen]=useState(false)
@@ -493,9 +607,19 @@ function EvaluationHistory({ evaluations, selfEvaluations, readOnly=false, onRef
   return <div className="panel"><div className="panel-head"><div><h3>Historique des évaluations</h3><p>Traçabilité complète des observations.</p></div><div className="segmented compact"><button className={view==='teacher'?'active':''} onClick={()=>setView('teacher')}>Enseignant</button><button className={view==='self'?'active':''} onClick={()=>setView('self')}>Autoévaluations</button></div></div><div className="table-card flat"><table><thead><tr><th>Date</th><th>Compétence</th><th>Niveau</th><th>Source / commentaire</th><th></th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td>{new Date(r.assessed_at).toLocaleDateString('fr-FR')}</td><td><strong>{r.competency_code}</strong><div className="cell-sub">{r.competency_label}</div></td><td><LevelBadge level={r.level}/></td><td>{view==='teacher'?(r.observation||r.source_label||'—'):(r.comment||r.success_note||r.difficulty_note||'—')}</td><td>{view==='teacher'&&!readOnly&&<button className="icon-btn danger-text" onClick={()=>remove(r.id)}><Trash2/></button>}</td></tr>)}</tbody></table>{rows.length===0&&<div className="small-empty">Aucune donnée.</div>}</div></div>
 }
 
-function StudentPfmp({ student, periods, debriefs, readOnly=false, onRefresh }) {
-  const [open,setOpen]=useState(false)
-  return <div className="panel"><div className="panel-head"><div><h3>Suivi PFMP</h3><p>Débriefs et objectifs de progression.</p></div>{!readOnly&&<button className="btn primary" onClick={()=>setOpen(true)}><Plus/>Ajouter un débrief</button>}</div><div className="cards-list">{debriefs.map(d=><div className="mini-card" key={d.id}><div><strong>{d.company||'Entreprise non renseignée'}</strong><span>{new Date(d.debrief_date).toLocaleDateString('fr-FR')} {d.tutor_name?`• Tuteur : ${d.tutor_name}`:''}</span></div><p><b>Points forts :</b> {d.strengths||'—'}</p><p><b>Difficultés :</b> {d.difficulties||'—'}</p><p><b>Objectifs :</b> {d.next_objectives||'—'}</p></div>)}{debriefs.length===0&&<div className="small-empty">Aucun débrief PFMP.</div>}</div>{!readOnly&&open&&<PfmpDebriefModal student={student} periods={periods} onClose={()=>setOpen(false)} onSaved={()=>{setOpen(false);onRefresh()}}/>}</div>
+function StudentPfmp({ student, periods, debriefs, admin=[], absences=[], recoveries=[] }) {
+  const fr=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):''
+  const situation={pending:'À faire',complete:'Complète',partial:'Incomplète',company:'Interrompue par l’entreprise',student:'Interrompue par l’élève',other:'Interrompue (autre motif)',none:'Non réalisée'}
+  return <div className="panel"><div className="panel-head"><div><h3>Suivi PFMP</h3><p>Bilan administratif et débrief de chaque période. La saisie se fait dans l’onglet <b>PFMP</b> de la classe.</p></div></div>
+    {periods.length===0&&<div className="small-empty">Aucune période PFMP créée pour cette classe.</div>}
+    <div className="cards-list student-pfmp-periods">{periods.map(p=>{const a=admin.find(x=>x.pfmp_period_id===p.id);const abs=absenceTotals(a,absences.filter(x=>x.pfmp_period_id===p.id));const st=bilanStatus(a,absences.filter(x=>x.pfmp_period_id===p.id),recoveries.filter(x=>x.pfmp_period_id===p.id));const d=debriefs.find(x=>x.pfmp_period_id===p.id)
+      return <div className="mini-card student-pfmp-card" key={p.id}>
+        <div className="student-pfmp-head"><div><strong>{p.label}</strong><span>{fr(p.start_date)} → {fr(p.end_date)}{a?.company?` · ${a.company}`:d?.company?` · ${d.company}`:''}</span></div><span className={'badge '+({good:'success',warn:'warning',bad:'danger',muted:'muted'}[st.tone]||'muted')}>{st.label}</span></div>
+        {a&&a.situation!=='pending'?<p><b>Bilan :</b> {situation[a.situation]||a.situation} · {a.worked_days??'—'} / {a.planned_days??'—'} jour(s) · absences {abs.justified} j justifiée(s), {abs.unjustified} j non justifiée(s){abs.waiting?`, ${abs.waiting} j en attente`:''}{st.missing.length?` · à régulariser : ${st.missing.join(', ')}`:''}</p>:<p className="muted"><b>Bilan :</b> pas encore renseigné.</p>}
+        {d?<><p><b>Débrief du {new Date(d.debrief_date).toLocaleDateString('fr-FR')}{d.tutor_name?` · tuteur ${d.tutor_name}`:''}</b></p><p><b>Points forts :</b> {d.strengths||'—'}</p><p><b>Difficultés :</b> {d.difficulties||'—'}</p><p><b>Objectifs :</b> {d.next_objectives||'—'}</p></>:<p className="muted"><b>Débrief :</b> pas encore réalisé.</p>}
+      </div>})}
+      {debriefs.filter(d=>!periods.some(p=>p.id===d.pfmp_period_id)).map(d=><div className="mini-card" key={d.id}><div><strong>{d.company||'Entreprise non renseignée'}</strong><span>{new Date(d.debrief_date).toLocaleDateString('fr-FR')}</span></div><p><b>Points forts :</b> {d.strengths||'—'}</p><p><b>Objectifs :</b> {d.next_objectives||'—'}</p></div>)}
+    </div></div>
 }
 
 function PfmpDebriefModal({student,periods,diplomaCode='',onClose,onSaved}) {

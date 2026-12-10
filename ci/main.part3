@@ -15,6 +15,7 @@
 }
 
 function FinalPositioningTab({klass,readOnly=false}) {
+  const LEVELS=levelsWith(useLevelLabels(klass?.id))
   const [students,setStudents]=useState([])
   const [competencies,setCompetencies]=useState([])
   const [evaluations,setEvaluations]=useState([])
@@ -118,6 +119,7 @@ function AddProgressionModal({klass,onClose,onCreated,initial=null}) {
 }
 
 function QuickEvaluationTab({ klass, readOnly=false }) {
+  const LEVELS=levelsWith(useLevelLabels(klass?.id))
   const [mode,setMode]=useState('matrix')
   const [students,setStudents]=useState([]),[competencies,setCompetencies]=useState([]),[progression,setProgression]=useState([]),[progressionItem,setProgressionItem]=useState(''),[student,setStudent]=useState(''),[competency,setCompetency]=useState(''),[level,setLevel]=useState('A'),[observation,setObservation]=useState(''),[message,setMessage]=useState(''),[recent,setRecent]=useState([])
   const [bulkLevels,setBulkLevels]=useState({}),[bulkBusy,setBulkBusy]=useState(false),[bulkGroup,setBulkGroup]=useState('')
@@ -232,7 +234,7 @@ function QuickEvaluationTab({ klass, readOnly=false }) {
       <label>Compétence<select value={competency} onChange={e=>setCompetency(e.target.value)} required><option value="">Choisir…</option>{allowedCompetencies.map(c=><option key={c.code} value={c.code}>{c.code} — {c.label}</option>)}</select></label>
       <div className="tablet-student-picker"><button type="button" className="tablet-nav-btn" onClick={()=>moveStudent(-1)} disabled={individualStudents.length<2}><ArrowLeft/></button><div className="tablet-student-card"><span>{individualStudents.length?`${currentIndex+1} / ${individualStudents.length}`:'0 / 0'}</span><strong>{currentStudent?`${currentStudent.last_name} ${currentStudent.first_name}`:'Aucun élève'}</strong><small>{currentStudent?.group_name||'Toute la classe'}</small>{currentStudent&&sessionEvaluated[currentStudent.id]&&<em>Déjà positionné : {sessionEvaluated[currentStudent.id].level}</em>}</div><button type="button" className="tablet-nav-btn" onClick={()=>moveStudent(1)} disabled={individualStudents.length<2}><ChevronRight/></button></div>
       <div className="tablet-session-progress"><div><b>{currentSessionCount}</b><span>élève(s) déjà saisi(s)</span></div><div className="bar-track"><div className="bar-fill" style={{width:`${individualStudents.length?Math.round(currentSessionCount/individualStudents.length*100):0}%`}}/></div><small>{sessionLoading?'Actualisation…':`${Math.max(0,individualStudents.length-currentSessionCount)} restant(s)`}</small></div>
-      <div className="level-grid tablet-level-grid">{LEVELS.map(l=><button type="button" key={l.code} className={level===l.code?`level active level-${l.code}`:`level level-${l.code}`} onClick={()=>setLevel(l.code)}><strong>{l.code}</strong><span>{classSettings?.display_level_labels?.[l.code]||l.label}</span></button>)}</div>
+      <div className="level-grid tablet-level-grid">{LEVELS.map(l=><button type="button" key={l.code} className={level===l.code?`level active level-${l.code}`:`level level-${l.code}`} onClick={()=>setLevel(l.code)}><strong>{l.code}</strong><span>{String(classSettings?.display_level_labels?.[l.code]||'').trim()||l.label}</span></button>)}</div>
       {classSettings?.quick_eval_defaults?.show_observation!==false&&<label>Observation<textarea rows="3" value={observation} onChange={e=>setObservation(e.target.value)} placeholder="Observation rapide…"/></label>}
       {message&&<div className={message.toLowerCase().includes('erreur')?'form-message':'form-message success'}>{message}</div>}
       <button className="btn primary wide tablet-save-btn" disabled={!student||!competency}><Save/>{autoAdvance?'Enregistrer et passer au suivant':'Enregistrer l’évaluation'}</button>
@@ -381,7 +383,7 @@ function CcfClassTab({klass, readOnly=false}) {
   const validatedRequired=students.reduce((n,st)=>n+requiredReqs.filter(req=>requirementDocState.get(`${st.id}|${req.id}`)?.validated).length,0)
   const completeStudents=students.filter(st=>requiredReqs.length>0&&requiredReqs.every(req=>requirementDocState.get(`${st.id}|${req.id}`)?.present)).length
   const readyStudents=students.filter(st=>{
-    const notesReady=tracked.every(e=>validatedScore(resultMap[`${st.id}|${e.code}`])!=null)
+    const notesReady=tracked.every(e=>validatedScore(resultMap[`${st.id}|${e.code}`])!=null)&&tracked.length>0
     const docsReady=requiredReqs.length===0||requiredReqs.every(req=>requirementDocState.get(`${st.id}|${req.id}`)?.validated)
     const correctionPending=(correctionCountMap.get(`${st.id}|*`)||0)>0
     return notesReady&&docsReady&&!correctionPending
@@ -410,7 +412,7 @@ function CcfClassTab({klass, readOnly=false}) {
       return state?.present&&!state.validated
     }).length
     const corrections=correctionCountMap.get(`${student.id}|${examCode||'*'}`)||0
-    const ready=scoreMissing===0&&missingDocs===0&&unvalidatedDocs===0&&corrections===0
+    const ready=scopedExams.length>0&&scoreMissing===0&&missingDocs===0&&unvalidatedDocs===0&&corrections===0
     return {scoreMissing,missingDocs,unvalidatedDocs,corrections,ready}
   }
   const groups=[...new Set(students.map(s=>s.group_name).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'fr'))

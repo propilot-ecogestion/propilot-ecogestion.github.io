@@ -14,18 +14,15 @@ import PersonalProgression from './PersonalProgression'
 import EvaluationMatrix from './EvaluationMatrix'
 import PfmpInline from './PfmpInline'
 import PfmpFollowup from './PfmpFollowup'
+import { absenceTotals, bilanStatus } from './PfmpBilan'
 import SynthesisV14 from './SynthesisV14'
 import * as XLSX from 'xlsx'
 import { readStudentsFromFile, readStudentsDelimitedText, STUDENT_SPREADSHEET_ACCEPT, IS_ANDROID_CHROME } from './studentImport'
+import { DEFAULT_LEVEL_LABELS, useLevelLabels, publishLevelLabels } from './levels'
 import './styles.css'
 
-const LEVELS = [
-  { code: 'NE', label: 'Non évalué' },
-  { code: 'N', label: 'Non maîtrisé' },
-  { code: 'D', label: 'Début de maîtrise' },
-  { code: 'A', label: 'Maîtrisé' },
-  { code: 'E', label: 'Très bonne maîtrise' },
-]
+const LEVELS = ['NE','N','D','A','E'].map(code=>({ code, label: DEFAULT_LEVEL_LABELS[code] }))
+const levelsWith = labels => LEVELS.map(l=>({ ...l, label: labels?.[l.code] || l.label }))
 
 const LEVEL_ORDER = { N: 0, D: 1, A: 2, E: 3 }
 const GROUP_LABELS = {
@@ -313,7 +310,7 @@ function App() {
       <main className="main-content">
         <Topbar profile={profile} classes={classes} activeClass={activeClass} pendingApprovalCount={pendingTeacherRequests.length} onOpenApprovals={openPendingApprovals} onSelectClass={(id)=>{const c=classes.find(x=>x.id===id);if(c){setActiveClass(c);setPage('class')}}} />
         {notice && <Notice message={notice} onClose={() => setNotice('')} />}
-        {profile.role==='admin'&&adminRequestAlert&&<div className="admin-approval-alert" role="status">
+        {profile.role==='admin'&&adminRequestAlert&&!(page==='dashboard'&&pendingTeacherRequests.length>0)&&<div className="admin-approval-alert" role="status">
           <BellRing size={23} aria-hidden="true"/>
           <div><strong>{adminRequestAlert.count===1?'Nouvelle demande d’accès enseignant':'Nouvelles demandes d’accès enseignants'}</strong><p>{adminRequestAlert.count===1?adminRequestAlert.name+' attend ton approbation.':adminRequestAlert.count+' nouvelles demandes attendent ton approbation.'}</p></div>
           <button type="button" className="btn small primary" onClick={openPendingApprovals}>Examiner</button>
@@ -498,7 +495,7 @@ function Sidebar({ profile, page, pendingApprovalCount=0, onOpenApprovals, onPag
         {profile.role==='admin' && <button className={page==='admin'?'active':''} onClick={()=>pendingApprovalCount?onOpenApprovals():onPage('admin')}><ShieldCheck/>Administration{pendingApprovalCount>0&&<span className="admin-pending-badge" aria-label={`${pendingApprovalCount} demande(s) d’accès en attente`}>{pendingApprovalCount}</span>}</button>}
       </nav>
       <div className="sidebar-bottom">
-        <div className="mini-profile"><div className="avatar">{(profile.display_name || profile.email || '?')[0].toUpperCase()}</div><div><strong>{profile.display_name || 'Enseignant'}</strong><span>{profile.role}</span></div></div>
+        <div className="mini-profile"><div className="avatar">{(profile.display_name || profile.email || '?')[0].toUpperCase()}</div><div><strong>{profile.display_name || 'Enseignant'}</strong><span>{{admin:'Administrateur',teacher:'Enseignant',student:'Élève'}[profile.role]||profile.role}</span></div></div>
         <button className="logout" onClick={onSignOut}><LogOut/>Déconnexion</button>
       </div>
     </aside>
@@ -531,6 +528,8 @@ function InstitutionalIdentity({establishment}) {
 function Dashboard({ classes, pendingInvites=[], onAcceptInvite, onDeclineInvite, onOpenClass, onCreated }) {
   const [open, setOpen] = useState(false)
   const [studentCount, setStudentCount] = useState(0)
+  const [evalCount, setEvalCount] = useState(null)
+  const [competencyCount, setCompetencyCount] = useState(null)
   const [showArchived,setShowArchived]=useState(false)
   const activeClasses=classes.filter(c=>(c.status||'active')==='active')
   const archivedClasses=classes.filter(c=>c.status==='archived')
@@ -539,13 +538,16 @@ function Dashboard({ classes, pendingInvites=[], onAcceptInvite, onDeclineInvite
     if (!activeClasses.length) { setStudentCount(0); return }
     Promise.all(activeClasses.map(c=>supabase.from('pp_students').select('*',{count:'exact',head:true}).eq('class_id',c.id)))
       .then(results=>setStudentCount(results.reduce((n,r)=>n+(r.count||0),0)))
+    const ids=activeClasses.map(c=>c.id),diplomas=[...new Set(activeClasses.map(c=>c.diploma_code).filter(Boolean))]
+    supabase.from('pp_teacher_evaluations').select('id',{count:'exact',head:true}).in('class_id',ids).then(r=>setEvalCount(r.error?null:(r.count||0)))
+    if(diplomas.length)supabase.from('pp_competencies').select('code',{count:'exact',head:true}).in('diploma_code',diplomas).then(r=>setCompetencyCount(r.error?null:(r.count||0)))
   },[classes])
 
   function classCard(c){
     const archived=c.status==='archived'
     const diplomaThemes={MCVA:'mcva',MCVB:'mcvb',AGORA:'agora',ACCUEIL:'accueil',EPC:'epc','2MRC':'mrc'}
     const theme=diplomaThemes[c.diploma_code]||'other'
-    return <button key={c.id} className={`class-card diploma-card diploma-${theme} ${archived?'archived-card':''}`} onClick={()=>onOpenClass(c)}><div className="class-card-top"><div className="row"><span className="class-pill">{c.pp_diploma_packs?.short_name || c.diploma_code}</span>{archived&&<span className="badge muted"><Archive size={13}/> Archivée</span>}</div><ChevronRight/></div><h3>{c.name}</h3><p>{c.level_label} • {c.school_year}</p><small>Organisation : {c.organization_mode}</small></button>
+    return <button key={c.id} className={`class-card diploma-card diploma-${theme} ${archived?'archived-card':''}`} onClick={()=>onOpenClass(c)}><div className="class-card-top"><div className="row"><span className="class-pill">{c.pp_diploma_packs?.short_name || c.diploma_code}</span>{archived&&<span className="badge muted"><Archive size={13}/> Archivée</span>}</div><ChevronRight/></div><h3>{c.name}</h3><p>{c.level_label} • {c.school_year}</p><small>Organisation : {{solo:'Seul',binome:'Binôme',trinome:'Trinôme'}[c.organization_mode]||c.organization_mode||'Seul'}</small></button>
   }
 
   return (
@@ -554,8 +556,8 @@ function Dashboard({ classes, pendingInvites=[], onAcceptInvite, onDeclineInvite
       <div className="stats-grid">
         <Stat icon={<School/>} value={activeClasses.length} label="Classes actives"/>
         <Stat icon={<Users/>} value={studentCount} label="Élèves suivis"/>
-        <Stat icon={<BookOpenCheck/>} value="162" label="Compétences intégrées"/>
-        <Stat icon={<ClipboardCheck/>} value="10" label="Épreuves configurées"/>
+        <Stat icon={<BookOpenCheck/>} value={competencyCount??'—'} label="Compétences de vos référentiels"/>
+        <Stat icon={<ClipboardCheck/>} value={evalCount??'—'} label="Évaluations saisies"/>
       </div>
       {pendingInvites.length>0&&<div className="panel invite-inbox"><div className="panel-head"><div><h3><BellRing size={23} aria-hidden="true"/> Invitations de collaboration</h3><p>Une classe partagée ne rejoint votre espace qu'après votre accord.</p></div><span className="badge info">{pendingInvites.length} en attente</span></div><div className="cards-list">{pendingInvites.map(i=><div className="invite-card" key={i.id}><div><strong>{i.class_name}</strong><span>{i.establishment_name||'Établissement'}{i.establishment_city?` · ${i.establishment_city}`:''} · {i.school_year}</span><small>Invité par {i.inviter_name||i.inviter_email||'un collègue'} · droit proposé : {{owner:'Co-propriétaire',editor:'Éditeur',viewer:'Lecture seule'}[i.member_role]||i.member_role}</small></div><div className="row wrap"><button className="btn ghost" onClick={()=>onDeclineInvite?.(i.id)}>Refuser</button><button className="btn primary" onClick={()=>onAcceptInvite?.(i.id)}>Accepter</button></div></div>)}</div></div>}
       {activeClasses.length === 0 ? (
